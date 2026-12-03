@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Excel → Visual Dashboard</title>
+<!-- SheetJS for Excel/CSV parsing -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<!-- Chart.js for charts -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1419;
+    --bg-elev: #1a2028;
+    --bg-elev2: #232b35;
+    --border: #2d3744;
+    --text: #e6edf3;
+    --text-dim: #8b97a5;
+    --accent: #4f9cff;
+    --accent-soft: rgba(79, 156, 255, 0.15);
+    --good: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --shadow: 0 4px 20px rgba(0,0,0,0.3);
+  }
+  [data-theme="light"] {
+    --bg: #f6f8fa;
+    --bg-elev: #ffffff;
+    --bg-elev2: #f0f3f6;
+    --border: #d0d7de;
+    --text: #1f2328;
+    --text-dim: #636c76;
+    --accent: #0969da;
+    --accent-soft: rgba(9, 105, 218, 0.12);
+    --good: #1a7f37;
+    --warn: #9a6700;
+    --bad: #cf222e;
+    --shadow: 0 4px 20px rgba(0,0,0,0.08);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    transition: background 0.2s, color 0.2s;
+  }
+  .app { max-width: 1400px; margin: 0 auto; padding: clamp(12px, 2vw, 24px); }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 18px; background: var(--bg-elev); border: 1px solid var(--border);
+    border-radius: 14px; margin-bottom: 18px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0;
+    background: linear-gradient(135deg, var(--accent), #7c5cff);
+    display: flex; align-items: center; justify-content: center; font-size: 20px;
+  }
+  .brand h1 { font-size: clamp(1rem, 2.4vw, 1.25rem); font-weight: 700; letter-spacing: -0.02em; }
+  .brand p { font-size: 0.78rem; color: var(--text-dim); }
+  .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--bg-elev2); color: var(--text);
+    padding: 8px 14px; border-radius: 9px; font-size: 0.85rem; font-weight: 500;
+    transition: all 0.15s; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.primary:hover { filter: brightness(1.08); background: var(--accent); }
+  .btn.icon { padding: 8px; width: 38px; justify-content: center; }
+
+  /* Dropzone */
+  .dropzone {
+    border: 2px dashed var(--border); border-radius: 16px; padding: clamp(28px, 6vw, 56px) 20px;
+    text-align: center; background: var(--bg-elev); transition: all 0.2s; cursor: pointer;
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: var(--accent-soft); }
+  .dropzone .dz-icon { font-size: 42px; margin-bottom: 10px; }
+  .dropzone h2 { font-size: clamp(1.05rem, 2.4vw, 1.35rem); margin-bottom: 6px; }
+  .dropzone p { color: var(--text-dim); font-size: 0.9rem; }
+  .dropzone .formats { margin-top: 12px; font-size: 0.78rem; color: var(--text-dim); }
+  .dropzone .formats b { color: var(--accent); }
+
+  /* Sheet selector */
+  .sheet-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 10px 14px; background: var(--bg-elev); border: 1px solid var(--border);
+    border-radius: 12px; margin-bottom: 16px;
+  }
+  .sheet-bar label { font-size: 0.82rem; color: var(--text-dim); }
+  .sheet-bar select {
+    background: var(--bg-elev2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 0.85rem; cursor: pointer;
+  }
+  .file-name { margin-left: auto; font-size: 0.82rem; color: var(--text-dim); }
+  .file-name b { color: var(--text); }
+
+  /* KPI cards */
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px; margin-bottom: 18px;
+  }
+  .kpi {
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; box-shadow: var(--shadow);
+  }
+  .kpi .k-label { font-size: 0.76rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi .k-value { font-size: clamp(1.3rem, 3vw, 1.7rem); font-weight: 700; margin-top: 4px; word-break: break-word; }
+  .kpi .k-sub { font-size: 0.75rem; color: var(--text-dim); margin-top: 2px; }
+
+  /* Controls */
+  .controls {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px; margin-bottom: 16px;
+  }
+  .control {
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .control label { display: block; font-size: 0.74rem; color: var(--text-dim); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .control select, .control input {
+    width: 100%; background: var(--bg-elev2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 7px 9px; font-size: 0.85rem;
+  }
+  .chart-types { display: flex; gap: 4px; flex-wrap: wrap; }
+  .chart-types button {
+    flex: 1; min-width: 56px; padding: 7px 4px; font-size: 0.78rem; cursor: pointer;
+    background: var(--bg-elev2); border: 1px solid var(--border); color: var(--text-dim);
+    border-radius: 7px; transition: all 0.15s;
+  }
+  .chart-types button:hover { color: var(--text); }
+  .chart-types button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* Charts grid */
+  .charts-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 14px; margin-bottom: 18px;
+  }
+  .chart-card {
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px; box-shadow: var(--shadow);
+  }
+  .chart-card h3 { font-size: 0.92rem; font-weight: 600; margin-bottom: 4px; }
+  .chart-card .c-sub { font-size: 0.75rem; color: var(--text-dim); margin-bottom: 10px; }
+  .chart-card .c-remove {
+    float: right; cursor: pointer; color: var(--text-dim); font-size: 1.1rem;
+    line-height: 1; padding: 0 4px; border-radius: 4px;
+  }
+  .chart-card .c-remove:hover { color: var(--bad); }
+  .chart-wrap { position: relative; height: 280px; }
+
+  /* Table */
+  .table-card {
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; box-shadow: var(--shadow);
+  }
+  .table-top {
+    display: flex; align-items: center; gap: 10px; padding: 12px 14px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--border);
+  }
+  .table-top h3 { font-size: 0.95rem; font-weight: 600; }
+  .table-top .search {
+    flex: 1; min-width: 160px; max-width: 320px;
+    background: var(--bg-elev2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 11px; font-size: 0.85rem;
+  }
+  .table-scroll { overflow-x: auto; max-height: 560px; overflow-y: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+  thead { position: sticky; top: 0; background: var(--bg-elev2); z-index: 2; }
+  th {
+    text-align: left; padding: 10px 12px; font-weight: 600; color: var(--text);
+    border-bottom: 2px solid var(--border); cursor: pointer; white-space: nowrap; user-select: none;
+  }
+  th:hover { color: var(--accent); }
+  th .sort-ind { font-size: 0.7rem; color: var(--accent); margin-left: 3px; }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; color: var(--text); }
+  tbody tr:hover { background: var(--bg-elev2); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .table-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 14px; border-top: 1px solid var(--border); font-size: 0.8rem; color: var(--text-dim); flex-wrap: wrap;
+  }
+  .pager { display: flex; gap: 4px; }
+  .pager button {
+    background: var(--bg-elev2); border: 1px solid var(--border); color: var(--text);
+    padding: 5px 10px; border-radius: 6px; cursor: pointer; font-size: 0.8rem;
+  }
+  .pager button:disabled { opacity: 0.35; cursor: not-allowed; }
+  .pager button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .hidden { display: none !important; }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: var(--bg-elev2); border: 1px solid var(--border); color: var(--text);
+    padding: 10px 18px; border-radius: 10px; box-shadow: var(--shadow); font-size: 0.85rem;
+    z-index: 1000; opacity: 0; transition: opacity 0.25s, bottom 0.25s;
+  }
+  .toast.show { opacity: 1; bottom: 30px; }
+  .toast.error { border-color: var(--bad); color: var(--bad); }
+  .toast.ok { border-color: var(--good); color: var(--good); }
+
+  @media (max-width: 640px) {
+    .brand p { display: none; }
+    .file-name { display: none; }
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="logo">📊</div>
+      <div>
+        <h1>Excel → Visual Dashboard</h1>
+        <p>Upload a spreadsheet, get an instant interactive dashboard</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="btn" id="addChartBtn" disabled>+ Add Chart</button>
+      <button class="btn" id="exportJsonBtn" disabled>⬇ JSON</button>
+      <button class="btn" id="exportCsvBtn" disabled>⬇ CSV</button>
+      <button class="btn icon" id="themeBtn" title="Toggle theme">🌙</button>
+    </div>
+  </header>
+
+  <!-- Dropzone -->
+  <div class="dropzone" id="dropzone">
+    <div class="dz-icon">📄</div>
+    <h2>Drop your Excel or CSV file here</h2>
+    <p>or click to browse</p>
+    <div class="formats">Supports <b>.xlsx</b>, <b>.xls</b>, <b>.csv</b> · All processing happens in your browser</div>
+    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.xlsm,.ods" class="hidden">
+  </div>
+
+  <!-- Sheet bar -->
+  <div class="sheet-bar hidden" id="sheetBar">
+    <label for="sheetSelect">Sheet:</label>
+    <select id="sheetSelect"></select>
+    <span class="file-name">File: <b id="fileNameLabel"></b></span>
+  </div>
+
+  <!-- KPI cards -->
+  <div class="kpi-grid" id="kpiGrid"></div>
+
+  <!-- Controls -->
+  <div class="controls hidden" id="controls">
+    <div class="control">
+      <label>Chart Type</label>
+      <div class="chart-types" id="chartTypes">
+        <button data-type="bar" class="active">Bar</button>
+        <button data-type="line">Line</button>
+        <button data-type="doughnut">Doughnut</button>
+        <button data-type="pie">Pie</button>
+        <button data-type="radar">Radar</button>
+        <button data-type="polarArea">Polar</button>
+      </div>
+    </div>
+    <div class="control">
+      <label>X Axis (Category)</label>
+      <select id="xAxisSel"></select>
+    </div>
+    <div class="control">
+      <label>Y Axis (Value)</label>
+      <select id="yAxisSel"></select>
+    </div>
+    <div class="control">
+      <label>Aggregation</label>
+      <select id="aggSel">
+        <option value="sum">Sum</option>
+        <option value="avg">Average</option>
+        <option value="count">Count</option>
+        <option value="min">Min</option>
+        <option value="max">Max</option>
+      </select>
+    </div>
+    <div class="control">
+      <label>Top N Categories</label>
+      <select id="topNSel">
+        <option value="0">All</option>
+        <option value="5">Top 5</option>
+        <option value="10" selected>Top 10</option>
+        <option value="15">Top 15</option>
+        <option value="20">Top 20</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Charts -->
+  <div class="charts-grid" id="chartsGrid"></div>
+
+  <!-- Data table -->
+  <div class="table-card hidden" id="tableCard">
+    <div class="table-top">
+      <h3>Data Table</h3>
+      <input type="text" class="search" id="searchInput" placeholder="🔍 Search all columns...">
+      <span id="rowCount" style="font-size:0.8rem;color:var(--text-dim);"></span>
+    </div>
+    <div class="table-scroll">
+      <table id="dataTable">
+        <thead id="tableHead"></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+    <div class="table-foot">
+      <span id="pageInfo"></span>
+      <div class="pager" id="pager"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+/* ---------- State ---------- */
+const state = {
+  workbook: null,
+  sheetNames: [],
+  currentSheet: null,
+  headers: [],          // [{name, type: 'number'|'date'|'string'}]
+  rows: [],             // array of objects
+  charts: [],           // [{id, type, x, y, agg, topN, chartObj}]
+  chartConfig: { type: 'bar', x: null, y: null, agg: 'sum', topN: 10 },
+  table: { page: 1, size: 25, sortKey: null, sortDir: 1, search: '' },
+  nextId: 1,
+};
+
+const PALETTE = ['#4f9cff','#7c5cff','#34d399','#fbbf24','#f87171','#22d3ee','#f472b6','#a78bfa','#fb923c','#4ade80','#60a5fa','#e879f9','#2dd4bf','#facc15','#c084fc'];
+
+/* ---------- Helpers ---------- */
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if(cls) e.className=cls; if(html!=null) e.innerHTML=html; return e; };
+
+function toast(msg, kind='') {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast show ' + kind;
+  clearTimeout(t._tm);
+  t._tm = setTimeout(() => t.className = 'toast', 2600);
+}
+
+function fmtNum(n) {
+  if (n === null || n === undefined || n === '' || isNaN(n)) return '—';
+  const v = Number(n);
+  if (Math.abs(v) >= 1e9) return (v/1e9).toFixed(2)+'B';
+  if (Math.abs(v) >= 1e6) return (v/1e6).toFixed(2)+'M';
+  if (Math.abs(v) >= 1e4) return (v/1e3).toFixed(1)+'K';
+  if (Number.isInteger(v)) return v.toLocaleString();
+  return v.toLocaleString(undefined, {maximumFractionDigits: 2});
+}
+
+/* ---------- File handling ---------- */
+function handleFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const wb = XLSX.read(data, { type: 'array', cellDates: true });
+      state.workbook = wb;
+      state.sheetNames = wb.SheetNames;
+      $('#fileNameLabel').textContent = file.name;
+      $('#sheetSelect').innerHTML = wb.SheetNames.map((n,i)=>`<option value="${i}">${n}</option>`).join('');
+      $('#sheetBar').classList.remove('hidden');
+      loadSheet(0);
+      toast('Loaded "' + file.name + '"', 'ok');
+    } catch (err) {
+      console.error(err);
+      toast('Failed to parse file: ' + err.message, 'error');
+    }
+  };
+  reader.onerror = () => toast('Could not read file', 'error');
+  reader.readAsArrayBuffer(file);
+}
+
+function loadSheet(idx) {
+  const name = state.sheetNames[idx];
+  state.currentSheet = name;
+  const ws = state.workbook.Sheets[name];
+  const json = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true, blankrows: false });
+  if (!json.length) { toast('Sheet is empty', 'error'); return; }
+
+  // First non-empty row as headers; clean duplicates
+  const rawHeaders = (json[0] || []).map((h,i) => (h===null||h===undefined||String(h).trim()==='') ? ('Column '+(i+1)) : String(h).trim());
+  const seen = {};
+  const headers = rawHeaders.map(h => { seen[h] = (seen[h]||0)+1; return seen[h]>1 ? (h+'_'+seen[h]) : h; });
+
+  const rows = [];
+  for (let r = 1; r < json.length; r++) {
+    const arr = json[r]; if (!arr || arr.every(c => c===null || c==='')) continue;
+    const obj = {};
+    headers.forEach((h, i) => { obj[h] = arr[i] !== undefined ? arr[i] : null; });
+    rows.push(obj);
+  }
+
+  state.headers = headers.map(h => ({ name: h, type: detectType(rows, h) }));
+  state.rows = rows;
+  state.charts = [];
+  state.nextId = 1;
+  state.table = { page: 1, size: 25, sortKey: null, sortDir: 1, search: '' };
+
+  // Reset & auto-build
+  $('#controls').classList.remove('hidden');
+  $('#tableCard').classList.remove('hidden');
+  $('#addChartBtn').disabled = false;
+  $('#exportCsvBtn').disabled = false;
+  $('#exportJsonBtn').disabled = false;
+
+  populateSelectors();
+  autoPickAxes();
+  renderAll();
+}
+
+function detectType(rows, col) {
+  let numCount = 0, dateCount = 0, nonNull = 0;
+  for (const r of rows) {
+    const v = r[col];
+    if (v === null || v === '' || v === undefined) continue;
+    nonNull++;
+    if (v instanceof Date) { dateCount++; continue; }
+    if (typeof v === 'number' && !isNaN(v)) { numCount++; continue; }
+    if (typeof v === 'string') {
+      const s = v.trim();
+      if (s !== '' && !isNaN(Number(s)) && /^-?\d+(\.\d+)?$/.test(s)) { numCount++; continue; }
+      const d = new Date(s);
+      if (!isNaN(d.getTime()) && s.length >= 8 && /[-/:]/.test(s)) { dateCount++; continue; }
+    }
+  }
+  if (nonNull === 0) return 'string';
+  if (numCount / nonNull > 0.8) return 'number';
+  if (dateCount / nonNull > 0.7) return 'date';
+  return 'string';
+}
+
+/* ---------- Selectors ---------- */
+function populateSelectors() {
+  const opts = state.headers.map(h => `<option value="${h.name}">${h.name} (${h.type})</option>`).join('');
+  $('#xAxisSel').innerHTML = opts;
+  $('#yAxisSel').innerHTML = opts;
+}
+
+function autoPickAxes() {
+  const nums = state.headers.filter(h => h.type === 'number');
+  const cats = state.headers.filter(h => h.type !== 'number');
+  let x = cats[0] ? cats[0].name : (state.headers[0] ? state.headers[0].name : null);
+  let y = nums[0] ? nums[0].name : (state.headers[1] ? state.headers[1].name : (state.headers[0] ? state.headers[0].name : null));
+  // Prefer a column literally named like a category for X
+  const namedCat = cats.find(c => /name|region|country|city|category|type|status|product|dept|month|year|date/i.test(c.name));
+  if (namedCat) x = namedCat.name;
+  const namedNum = nums.find(c => /amount|sales|revenue|cost|price|total|count|qty|quantity|value|score/i.test(c.name));
+  if (namedNum) y = namedNum.name;
+  state.chartConfig = { type: 'bar', x, y, agg: nums.length ? 'sum' : 'count', topN: 10 };
+  syncControls();
+}
+
+function syncControls() {
+  $$('#chartTypes button').forEach(b => b.classList.toggle('active', b.dataset.type === state.chartConfig.type));
+  $('#xAxisSel').value = state.chartConfig.x || '';
+  $('#yAxisSel').value = state.chartConfig.y || '';
+  $('#aggSel').value = state.chartConfig.agg;
+  $('#topNSel').value = String(state.chartConfig.topN);
+}
+
+/* ---------- Aggregation ---------- */
+function aggregate(rows, xCol, yCol, agg, topN) {
+  const groups = new Map();
+  const isNum = state.headers.find(h => h.name === yCol)?.type === 'number';
+  for (const r of rows) {
+    let key = r[xCol];
+    if (key === null || key === '' || key === undefined) key = '(blank)';
+    if (key instanceof Date) key = key.toISOString().slice(0,10);
+    key = String(key);
+    if (!groups.has(key)) groups.set(key, []);
+    const v = r[yCol];
+    let nv = v;
+    if (isNum && (typeof v !== 'number')) nv = (v === null || v === '' || v === undefined) ? null : Number(v);
+    groups.get(key).push(nv);
+  }
+  const out = [];
+  for (const [key, vals] of groups) {
+    const nums = vals.filter(v => typeof v === 'number' && !isNaN(v));
+    let res;
+    switch (agg) {
+      case 'count': res = vals.length; break;
+      case 'avg': res = nums.length ? nums.reduce((a,b)=>a+b,0)/nums.length : 0; break;
+      case 'min': res = nums.length ? Math.min(...nums) : 0; break;
+      case 'max': res = nums.length ? Math.max(...nums) : 0; break;
+      case 'sum':
+      default:
+        res = isNum ? nums.reduce((a,b)=>a+b,0) : vals.length; break;
+    }
+    out.push({ key, value: res });
+  }
+  // Sort by value desc, apply topN
+  out.sort((a,b) => b.value - a.value);
+  let final = out;
+  if (topN > 0 && out.length > topN) {
+    const top = out.slice(0, topN);
+    const restSum = out.slice(topN).reduce((a,b)=>a+b.value, 0);
+    final = top.concat([{ key: 'Other ('+(out.length-topN)+')', value: restSum }]);
+  }
+  return final;
+}
+
+/* ---------- KPIs ---------- */
+function renderKPIs() {
+  const grid = $('#kpiGrid');
+  grid.innerHTML = '';
+  const rows = state.rows;
+  const numCols = state.headers.filter(h => h.type === 'number');
+  if (!rows.length) return;
+
+  const cards = [];
+  cards.push({ label: 'Total Rows', value: fmtNum(rows.length), sub: (state.headers.length)+' columns' });
+
+  if (numCols.length) {
+    const first = numCols[0];
+    const sum = rows.reduce((a,r) => { const v = Number(r[first.name]); return a + (isNaN(v)?0:v); }, 0);
+    const avg = sum / rows.length;
+    cards.push({ label: 'Sum of '+first.name, value: fmtNum(sum), sub: 'avg '+fmtNum(avg) });
+  }
+  if (numCols.length >= 2) {
+    const second = numCols[1];
+    const sum = rows.reduce((a,r) => { const v = Number(r[second.name]); return a + (isNaN(v)?0:v); }, 0);
+    cards.push({ label: 'Sum of '+second.name, value: fmtNum(sum), sub: 'avg '+fmtNum(sum/rows.length) });
+  }
+  if (numCols.length) {
+    const c = numCols[0];
+    let mx = -Infinity, mn = Infinity, mk=null, nk=null;
+    for (const r of rows) { const v = Number(r[c.name]); if(isNaN(v)) continue; if(v>mx){mx=v;mk=r;} if(v<mn){mn=v;nk=r;} }
+    const catCol = state.headers.find(h => h.type !== 'number');
+    cards.push({ label: 'Max '+c.name, value: fmtNum(mx), sub: catCol ? (String(rlookup(mk, catCol.name))) : '' });
+    cards.push({ label: 'Min '+c.name, value: fmtNum(mn), sub: catCol ? (String(rlookup(nk, catCol.name))) : '' });
+  }
+
+  for (const c of cards.slice(0, 6)) {
+    const card = el('div', 'kpi');
+    card.innerHTML = `<div class="k-label">${c.label}</div><div class="k-value">${c.value}</div><div class="k-sub">${c.sub||''}</div>`;
+    grid.appendChild(card);
+  }
+}
+function rlookup(row, col) { if(!row) return ''; const v=row[col]; return v instanceof Date ? v.toISOString().slice(0,10) : (v==null?'':v); }
+
+/* ---------- Charts ---------- */
+function buildChart(cfg) {
+  const id = 'chart_' + (state.nextId++);
+  const card = el('div', 'chart-card');
+  const data = aggregate(state.rows, cfg.x, cfg.y, cfg.agg, cfg.topN);
+  const aggLabel = cfg.agg === 'count' ? 'Count' : (cfg.agg.charAt(0).toUpperCase()+cfg.agg.slice(1));
+  const title = `${aggLabel} of ${cfg.y} by ${cfg.x}`;
+  card.innerHTML = `
+    <span class="c-remove" title="Remove chart">×</span>
+    <h3>${title}</h3>
+    <div class="c-sub">${data.length} groups · ${cfg.type} chart</div>
+    <div class="chart-wrap"><canvas id="${id}"></canvas></div>`;
+  $('#chartsGrid').appendChild(card);
+  card.querySelector('.c-remove').addEventListener('click', () => {
+    const idx = state.charts.findIndex(c => c.id === id);
+    if (idx>=0) { state.charts[idx].chartObj.destroy(); state.charts.splice(idx,1); }
+    card.remove();
+    if (!state.charts.length) $('#chartsGrid').innerHTML = '';
+  });
+
+  const labels = data.map(d => d.key);
+  const values = data.map(d => d.value);
+  const isCircular = ['pie','doughnut','polarArea'].includes(cfg.type);
+  const colors = labels.map((_,i) => PALETTE[i % PALETTE.length]);
+
+  const chartObj = new Chart($('#'+id), {
+    type: cfg.type,
+    data: {
+      labels,
+      datasets: [{
+        label: title,
+        data: values,
+        backgroundColor: isCircular ? colors : (cfg.type==='line' ? 'rgba(79,156,255,0.18)' : colors.map(c=>c+'cc')),
+        borderColor: isCircular ? '#fff' : (cfg.type==='line' ? '#4f9cff' : colors),
+        borderWidth: cfg.type==='line' ? 2.5 : (isCircular?2:1),
+        tension: 0.3,
+        fill: cfg.type==='line',
+        pointRadius: cfg.type==='line' ? 3 : 0,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      indexAxis: cfg.type==='bar' ? 'x' : 'x',
+      plugins: {
+        legend: { display: isCircular, position: 'right', labels: { color: getCss('--text'), boxWidth: 12, font:{size:11} } },
+        tooltip: {
+          callbacks: { label: (ctx) => ` ${ctx.label}: ${fmtNum(ctx.parsed.y ?? ctx.parsed.r ?? ctx.parsed)}` }
+        }
+      },
+      scales: isCircular ? {} : {
+        x: { ticks: { color: getCss('--text-dim'), maxRotation: 45, minRotation: 0, autoSkip: true, font:{size:10} }, grid:{ color: getCss('--border') } },
+        y: { ticks: { color: getCss('--text-dim'), font:{size:10}, callback:(v)=>fmtNum(v) }, grid:{ color: getCss('--border') }, beginAtZero: true }
+      }
+    }
+  });
+  state.charts.push({ id, cfg: {...cfg}, chartObj });
+}
+
+function getCss(varName) {
+  return getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || '#888';
+}
+
+function rebuildAllChartsTheme() {
+  // destroy & redraw with current theme colors
+  const cfgs = state.charts.map(c => c.cfg);
+  state.charts.forEach(c => c.chartObj.destroy());
+  state.charts = [];
+  $('#chartsGrid').innerHTML = '';
+  cfgs.forEach(c => buildChart(c));
+}
+
+/* ---------- Table ---------- */
+function getFilteredRows() {
+  const s = state.table.search.trim().toLowerCase();
+  let rows = state.rows;
+  if (s) {
+    rows = rows.filter(r => state.headers.some(h => {
+      const v = r[h.name];
+      if (v === null || v === undefined) return false;
+      return String(v instanceof Date ? v.toISOString().slice(0,10) : v).toLowerCase().includes(s);
+    }));
+  }
+  if (state.table.sortKey) {
+    const k = state.table.sortKey, dir = state.table.sortDir;
+    rows = [...rows].sort((a,b) => {
+      let av = a[k], bv = b[k];
+      if (av instanceof Date) av = av.getTime();
+      if (bv instanceof Date) bv = bv.getTime();
+      if (av === null || av === undefined) av = '';
+      if (bv === null || bv === undefined) bv = '';
+      if (typeof av === 'number' && typeof bv === 'number') return (av-bv)*dir;
+      return String(av).localeCompare(String(bv)) * dir;
+    });
+  }
+  return rows;
+}
+
+function renderTable() {
+  const head = $('#tableHead'), body = $('#tableBody');
+  head.innerHTML = '<tr>' + state.headers.map(h => {
+    const ind = state.table.sortKey === h.name ? (state.table.sortDir>0 ? ' ▲' : ' ▼') : '';
+    return `<th data-col="${h.name}">${h.name}<span class="sort-ind">${state.table.sortKey===h.name?ind:''}</span></th>`;
+  }).join('') + '</tr>';
+
+  const rows = getFilteredRows();
+  const total = rows.length;
+  const size = state.table.size;
+  const pages = Math.max(1, Math.ceil(total / size));
+  if (state.table.page > pages) state.table.page = pages;
+  const start = (state.table.page - 1) * size;
+  const pageRows = rows.slice(start, start + size);
+
+  const numSet = new Set(state.headers.filter(h=>h.type==='number').map(h=>h.name));
+  body.innerHTML = pageRows.map(r => '<tr>' + state.headers.map(h => {
+    let v = r[h.name];
+    if (v instanceof Date) v = v.toISOString().slice(0,10);
+    if (v === null || v === undefined) v = '';
+    const cls = numSet.has(h.name) ? 'num' : '';
+    const display = (typeof v === 'number') ? fmtNum(v) : escapeHtml(String(v));
+    return `<td class="${cls}">${display}</td>`;
+  }).join('') + '</tr>').join('') || '<tr><td colspan="'+state.headers.length+'" style="text-align:center;padding:24px;color:var(--text-dim);">No matching rows</td></tr>';
+
+  $('#rowCount').textContent = total + ' rows';
+  $('#pageInfo').textContent = total ? `Showing ${start+1}–${Math.min(start+size,total)} of ${total}` : 'No data';
+  renderPager(pages);
+
+  // sort handlers
+  head.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
+    const col = th.dataset.col;
+    if (state.table.sortKey === col) state.table.sortDir *= -1;
+    else { state.table.sortKey = col; state.table.sortDir = 1; }
+    renderTable();
+  }));
+}
+
+function renderPager(pages) {
+  const p = state.table.page;
+  const pager = $('#pager');
+  let html = `<button ${p<=1?'disabled':''} data-p="${p-1}">‹ Prev</button>`;
+  const win = [];
+  for (let i=1;i<=pages;i++) if (Math.abs(i-p)<=2 || i===1 || i===pages) win.push(i);
+  let prev=0;
+  for (const i of win) { if (i-prev>1) html += '<button disabled style="border:none;background:none;">…</button>'; html += `<button class="${i===p?'active':''}" data-p="${i}">${i}</button>`; prev=i; }
+  html += `<button ${p>=pages?'disabled':''} data-p="${p+1}">Next ›</button>`;
+  pager.innerHTML = html;
+  pager.querySelectorAll('button[data-p]').forEach(b => b.addEventListener('click', () => { state.table.page = parseInt(b.dataset.p); renderTable(); }));
+}
+
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+/* ---------- Export ---------- */
+function exportCsv() {
+  const headers = state.headers.map(h=>h.name);
+  const lines = [headers.join(',')];
+  for (const r of state.rows) {
+    lines.push(headers.map(h => {
+      let v = r[h];
+      if (v instanceof Date) v = v.toISOString();
+      if (v === null || v === undefined) v = '';
+      const s = String(v);
+      return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s;
+    }).join(','));
+  }
+  downloadBlob(lines.join('\n'), 'dashboard_data.csv', 'text/csv');
+}
+function exportJson() {
+  const cleanRows = state.rows.map(r => {
+    const o = {}; state.headers.forEach(h => { let v=r[h.name]; if(v instanceof Date) v=v.toISOString(); o[h.name]=v; }); return o;
+  });
+  downloadBlob(JSON.stringify(cleanRows, null, 2), 'dashboard_data.json', 'application/json');
+}
+function downloadBlob(content, name, type) {
+  const blob = new Blob([content], { type: type+';charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = el('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 1500);
+  toast('Exported '+name, 'ok');
+}
+
+/* ---------- Render orchestration ---------- */
+function renderAll() {
+  renderKPIs();
+  // Auto-create first chart if none
+  if (!state.charts.length && state.chartConfig.x && state.chartConfig.y) {
+    buildChart(state.chartConfig);
+  }
+  renderTable();
+}
+
+/* ---------- Event wiring ---------- */
+function wireEvents() {
+  const dz = $('#dropzone'), fi = $('#fileInput');
+  dz.addEventListener('click', () => fi.click());
+  fi.addEventListener('change', (e) => { if(e.target.files[0]) handleFile(e.target.files[0]); });
+  ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, (e)=>{ e.preventDefault(); dz.classList.add('drag'); }));
+  ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, (e)=>{ e.preventDefault(); dz.classList.remove('drag'); }));
+  dz.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if(f) handleFile(f); });
+
+  $('#sheetSelect').addEventListener('change', (e) => loadSheet(parseInt(e.target.value)));
+
+  $$('#chartTypes button').forEach(b => b.addEventListener('click', () => {
+    state.chartConfig.type = b.dataset.type;
+    syncControls();
+  }));
+  $('#xAxisSel').addEventListener('change', (e) => state.chartConfig.x = e.target.value);
+  $('#yAxisSel').addEventListener('change', (e) => state.chartConfig.y = e.target.value);
+  $('#aggSel').addEventListener('change', (e) => state.chartConfig.agg = e.target.value);
+  $('#topNSel').addEventListener('change', (e) => state.chartConfig.topN = parseInt(e.target.value));
+
+  $('#addChartBtn').addEventListener('click', () => {
+    if (!state.rows.length) { toast('Load a file first', 'error'); return; }
+    if (!state.chartConfig.x || !state.chartConfig.y) { toast('Pick X and Y columns', 'error'); return; }
+    buildChart(state.chartConfig);
+    toast('Chart added', 'ok');
+  });
+
+  $('#searchInput').addEventListener('input', (e) => { state.table.search = e.target.value; state.table.page=1; renderTable(); });
+
+  $('#exportCsvBtn').addEventListener('click', exportCsv);
+  $('#exportJsonBtn').addEventListener('click', exportJson);
+
+  $('#themeBtn').addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    $('#themeBtn').textContent = next === 'dark' ? '🌙' : '☀️';
+    if (state.rows.length) rebuildAllChartsTheme();
+  });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  wireEvents();
+  if (typeof XLSX === 'undefined') toast('SheetJS library failed to load (no internet?)', 'error');
+  if (typeof Chart === 'undefined') toast('Chart.js library failed to load (no internet?)', 'error');
+});
+</script>
+</body>
+</html>
